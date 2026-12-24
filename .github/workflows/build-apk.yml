@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/build-apk.yml'
       - '*.001'
       - '*.002'
       - '*.003'
@@ -91,6 +90,12 @@ jobs:
           echo "Full application root: $APP_ROOT"
           echo "Android project: $ANDROID_DIR"
           echo "Source files: $(find "$APP_ROOT" -type f -not -path '*/node_modules/*' | wc -l)"
+
+      - name: Apply targeted Android reader TTS fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/fix_reader_tts.py" "$APP_ROOT"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
