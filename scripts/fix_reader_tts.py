@@ -74,7 +74,37 @@ replace_once(
     "explicit engine init guard"
 )
 
+
+replace_once(
+    """                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    val params = Bundle()
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                    engine.speak(safeText, TextToSpeech.QUEUE_FLUSH, params, utteranceId) == TextToSpeech.SUCCESS
+                } else {
+                    false
+                }""",
+    """                val retryRc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    val params = Bundle()
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                    engine.speak(safeText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                } else {
+                    TextToSpeech.ERROR
+                }
+                if (retryRc == TextToSpeech.SUCCESS) {
+                    true
+                } else {
+                    android.util.Log.e("AlbaniTTS", "speak rejected: initialRc=$rc retryRc=$retryRc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
+                    emitTtsEvent(utteranceId, "error", "speak_rc_\\${rc}_retry_\\${retryRc}")
+                    false
+                }""",
+    "silent TTS retry failure diagnostics"
+)
+
 required = [
+    "speak rejected: initialRc=$rc retryRc=$retryRc",
+    "speak_rc_${rc}_retry_${retryRc}",
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
     'if (nativeTtsStatus == "unavailable" && !ttsDiscoveryInProgress)',
