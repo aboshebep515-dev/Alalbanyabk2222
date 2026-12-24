@@ -52,11 +52,36 @@ replace_once(
     "onResume retry guard"
 )
 
+
+replace_once(
+    "    private fun initCurrentTtsCandidate() {\n",
+    "    private fun scheduleTtsInitTimeout(token: Int) {\n        mainHandler.postDelayed({\n            if (token != ttsInitToken || nativeTtsStatus != \"initializing\") return@postDelayed\n            android.util.Log.e(\"AlbaniTTS\", \"TTS init callback timed out after 15000ms; candidateIndex=$ttsCandidateIndex\")\n            if (!finalizingFallbackEngine && ttsCandidateIndex + 1 < ttsEngineCandidates.size) {\n                ttsCandidateIndex += 1\n                initCurrentTtsCandidate()\n                return@postDelayed\n            }\n            ttsInitToken += 1\n            try { nativeTts?.stop(); nativeTts?.shutdown() } catch (_: Exception) {}\n            nativeTts = null\n            isNativeTtsReady = false\n            ttsDiscoveryInProgress = false\n            nativeTtsStatus = \"unavailable\"\n            activeTtsEnginePackage = \"\"\n            activeTtsEngineLabel = \"\"\n            activeArabicVoicesCount = 0\n            emitTtsStatusChanged(\"unavailable\")\n            val failedUid = pendingTtsUtteranceId\n            pendingTtsText = null\n            pendingTtsUtteranceId = null\n            if (!failedUid.isNullOrEmpty()) emitTtsEvent(failedUid, \"error\", \"init_timeout\")\n        }, 15000)\n    }\n\n    private fun initCurrentTtsCandidate() {\n",
+    "TTS init timeout helper"
+)
+replace_once(
+    "                    return\n                } catch (_: Exception) {",
+    "                    scheduleTtsInitTimeout(token)\n                    return\n                } catch (_: Exception) {",
+    "fallback init timeout"
+)
+replace_once(
+    "            }\n        } catch (_: Exception) {\n            nativeTts = null\n            ttsCandidateIndex += 1",
+    "            }\n            scheduleTtsInitTimeout(token)\n        } catch (_: Exception) {\n            nativeTts = null\n            ttsCandidateIndex += 1",
+    "candidate init timeout"
+)
+replace_once(
+    "        mainHandler.post {\n            ttsEngineCandidates = listOf(enginePackage)",
+    "        mainHandler.post {\n            ttsDiscoveryInProgress = true\n            ttsEngineCandidates = listOf(enginePackage)",
+    "explicit engine init guard"
+)
+
 required = [
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
     'if (nativeTtsStatus == "unavailable" && !ttsDiscoveryInProgress)',
     "ttsDiscoveryInProgress = false",
+    "private fun scheduleTtsInitTimeout(token: Int)",
+    "scheduleTtsInitTimeout(token)",
+    "init_timeout",
 ]
 if not all(x in source for x in required):
     raise SystemExit("Post-patch invariant check failed")
