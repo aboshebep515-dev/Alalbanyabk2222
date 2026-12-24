@@ -38,6 +38,30 @@ jobs:
             7z x /tmp/albani-source.bin -osource -y
           fi
 
+      - name: Apply and validate TTS repair without building an APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t wrappers < <(find source -type f -name gradlew -not -path '*/.gradle/*' | sort)
+          if [ "${#wrappers[@]}" -eq 0 ]; then
+            echo "::error::Android Gradle wrapper not found."
+            exit 1
+          fi
+          ANDROID_DIR="$(dirname "${wrappers[0]}")"
+          APP_ROOT="$(dirname "$ANDROID_DIR")"
+          if [ ! -f "$APP_ROOT/package.json" ]; then
+            echo "::error::Full app root could not be identified."
+            exit 1
+          fi
+          python3 "$GITHUB_WORKSPACE/scripts/fix_reader_tts.py" "$APP_ROOT"
+          MAIN="$ANDROID_DIR/app/src/main/java/com/albani/heritage/MainActivity.kt"
+          grep -q 'private fun scheduleTtsInitTimeout(token: Int)' "$MAIN"
+          grep -q 'scheduleTtsInitTimeout(token)' "$MAIN"
+          grep -q 'nativeTtsStatus == "unavailable" && !ttsDiscoveryInProgress' "$MAIN"
+          echo "PASS: patched Kotlin source contains init timeout and lifecycle guard."
+          echo "PASS: AndroidManifest TTS service query:"
+          grep -n -A4 '<queries>' "$ANDROID_DIR/app/src/main/AndroidManifest.xml"
+
       - name: Locate reader implementation and collect relevant source
         shell: bash
         run: |
