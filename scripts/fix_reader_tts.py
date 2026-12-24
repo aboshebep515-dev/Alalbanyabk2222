@@ -96,7 +96,7 @@ replace_once(
                     true
                 } else {
                     android.util.Log.e("AlbaniTTS", "speak rejected: initialRc=$rc retryRc=$retryRc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
-                    emitTtsEvent(utteranceId, "error", "speak_rc_\\${rc}_retry_\\${retryRc}")
+                    emitTtsEvent(utteranceId, "error", "speak_rc_\${rc}_retry_\${retryRc}")
                     false
                 }""",
     "silent TTS retry failure diagnostics"
@@ -104,7 +104,7 @@ replace_once(
 
 required = [
     "speak rejected: initialRc=$rc retryRc=$retryRc",
-    "speak_rc_${rc}_retry_${retryRc}",
+    "speak_rc_\\${rc}_retry_\\${retryRc}",
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
     'if (nativeTtsStatus == "unavailable" && !ttsDiscoveryInProgress)',
