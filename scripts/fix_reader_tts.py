@@ -102,8 +102,50 @@ replace_once(
     "silent TTS retry failure diagnostics"
 )
 
+
+replace_once(
+    '''        } catch (_: Exception) {
+            emitTtsEvent(utteranceId, "error", "speak_exception")
+            false
+        }
+    }
+
+    private fun attachTtsProgressListener''',
+    '''        } catch (e: Exception) {
+            android.util.Log.e("AlbaniTTS", "speak exception: ${e.javaClass.simpleName}: ${e.message}", e)
+            val errorType = e.javaClass.simpleName.ifBlank { "Exception" }
+            emitTtsEvent(utteranceId, "error", "speak_exception_${errorType}")
+            false
+        }
+    }
+
+    private fun attachTtsProgressListener''',
+    "native speak exception diagnostics"
+)
+
+replace_once(
+    """              setStatusNotice(
+                'تعذر بدء القراءة الصوتية عبر محرك الجهاز. تحقق من اختيار محرك وصوت عربي مثبت في إعدادات تحويل النص إلى كلام.'
+              );""",
+    """              setStatusNotice(
+                'تعذر بدء القراءة الصوتية عبر محرك الجهاز. رمز التشخيص: ' + (detail || 'unknown')
+              );""",
+    "reader displays native TTS error detail"
+)
+
+replace_once(
+    """            : 'تعذر بدء النطق عبر المحرك الحالي. تحقق من إعدادات تحويل النص إلى كلام.'
+        );""",
+    """            : 'تعذر بدء النطق عبر المحرك الحالي. رمز التشخيص: ' + (detail || 'unknown')
+        );""",
+    "voice test displays native TTS error detail"
+)
+
 required = [
     "speak rejected: initialRc=$rc retryRc=$retryRc",
+    "speak exception: \\${e.javaClass.simpleName}",
+    "speak_exception_\\${errorType}",
+    "رمز التشخيص: ",
     "speak_rc_\\${rc}_retry_\\${retryRc}",
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
