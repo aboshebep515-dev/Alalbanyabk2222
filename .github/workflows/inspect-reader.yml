@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/inspect-reader.yml'
+      - 'scripts/fix_reader_tts.py'
   workflow_dispatch:
 
 permissions:
