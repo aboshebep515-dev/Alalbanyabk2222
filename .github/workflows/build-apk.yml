@@ -1,0 +1,96 @@
+name: Build Albani APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'الالباني (3).001'
+      - 'الالباني (3).002'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full unzip
+
+      - name: Reassemble and extract project archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          test -f "الالباني (3).001"
+          test -f "الالباني (3).002"
+
+          if 7z x -y -oextracted "الالباني (3).001"; then
+            echo "Extracted as multi-volume archive."
+          else
+            echo "Trying concatenated archive..."
+            cat "الالباني (3).001" "الالباني (3).002" > /tmp/albani-combined.archive
+            if 7z x -y -oextracted /tmp/albani-combined.archive; then
+              echo "Extracted with 7z."
+            elif unzip -oq /tmp/albani-combined.archive -d extracted; then
+              echo "Extracted as ZIP."
+            else
+              echo "::error::Could not identify or extract the archive parts."
+              file /tmp/albani-combined.archive || true
+              head -c 32 /tmp/albani-combined.archive | od -An -tx1
+              exit 1
+            fi
+          fi
+
+          find extracted -maxdepth 4 -type f | head -80
+          if ! find extracted -type f -name gradlew | grep -q .; then
+            echo "::error::No Gradle wrapper found. The archive may not contain the Android source project."
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          WRAPPER="$(find extracted -type f -name gradlew | head -1)"
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          chmod +x "$WRAPPER"
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify and collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p apk-output
+          mapfile -t APKS < <(find extracted -type f -path '*/build/outputs/apk/*/*.apk')
+          if [[ ${#APKS[@]} -eq 0 ]]; then
+            echo "::error::No APK was produced."
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            cp "$apk" "apk-output/$(basename "$apk")"
+            unzip -t "$apk" >/dev/null
+            echo "Verified: $apk ($(du -h "$apk" | cut -f1))"
+          done
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Albani-APK
+          path: apk-output/*.apk
+          if-no-files-found: error
+          retention-days: 14
