@@ -1,5 +1,6 @@
 name: Build complete Albani Android app (verified full-app pipeline)
 
+# Manual build trigger commit; application build steps remain unchanged.
 on:
   push:
     branches: [main]
@@ -161,7 +162,7 @@ jobs:
           if root_end < 0:
               raise SystemExit("React root element was not found.")
           root_end += len(root)
-          html = html[:root_end] + "\\n" + script + html[root_end:]
+          html = html[:root_end] + "\n" + script + html[root_end:]
           if html.find(root) > html.find(script):
               raise SystemExit("App script remains before the React root.")
           p.write_text(html, encoding="utf-8")
