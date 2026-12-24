@@ -1,0 +1,68 @@
+name: Inspect Arabic reader source (no APK build)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-reader.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source parts
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Reassemble and extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          parts=( *.001 *.002 *.003 *.004 )
+          if [ "${#parts[@]}" -lt 2 ]; then
+            echo "::error::Expected split source archive parts."
+            exit 1
+          fi
+          cat "${parts[@]}" > /tmp/albani-source.bin
+          mkdir source
+          if unzip -t /tmp/albani-source.bin >/dev/null 2>&1; then
+            unzip -q /tmp/albani-source.bin -d source
+          else
+            7z x /tmp/albani-source.bin -osource -y
+          fi
+
+      - name: Locate reader implementation and collect relevant source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reader-source
+          find source -type f -not -path '*/node_modules/*' -not -path '*/.git/*' > reader-source/ALL_SOURCE_FILES.txt
+          grep -RIlE 'speechSynthesis|TextToSpeech|text.?to.?speech|tts|Utterance|speak\(' source \
+            --exclude-dir=node_modules --exclude-dir=.git --exclude='*.lock' \
+            --include='*.js' --include='*.jsx' --include='*.ts' --include='*.tsx' --include='*.html' --include='*.java' --include='*.kt' --include='*.json' \
+            > reader-source/READER_MATCHES.txt || true
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            mkdir -p "reader-source/$(dirname "$f")"
+            cp "$f" "reader-source/$f"
+          done < reader-source/READER_MATCHES.txt
+          find source -name package.json -not -path '*/node_modules/*' -exec sh -c 'for f do mkdir -p "reader-source/$(dirname "$f")"; cp "$f" "reader-source/$f"; done' sh {} +
+          echo "Matched reader files:"
+          cat reader-source/READER_MATCHES.txt
+          echo "Collected files:"
+          find reader-source -type f
+
+      - name: Upload reader source inspection bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Albani-Reader-Source-Inspection
+          path: reader-source/
+          if-no-files-found: error
+          retention-days: 7
