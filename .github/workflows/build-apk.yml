@@ -1,12 +1,15 @@
-name: Build Albani APK
+name: Build complete Albani Android app (verified full-app pipeline)
 
 on:
-  workflow_dispatch:
   push:
+    branches: [main]
     paths:
-      - 'الالباني (3).001'
-      - 'الالباني (3).002'
       - '.github/workflows/build-apk.yml'
+      - '*.001'
+      - '*.002'
+      - '*.003'
+      - '*.004'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,44 +19,83 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout repository
+      - name: Checkout all uploaded source parts
         uses: actions/checkout@v4
+        with:
+          lfs: true
 
       - name: Install archive tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y p7zip-full unzip
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full unzip
 
-      - name: Reassemble and extract project archive
+      - name: Reassemble and extract the complete source archive
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p extracted
-          test -f "الالباني (3).001"
-          test -f "الالباني (3).002"
-
-          if 7z x -y -oextracted "الالباني (3).001"; then
-            echo "Extracted as multi-volume archive."
-          else
-            echo "Trying concatenated archive..."
-            cat "الالباني (3).001" "الالباني (3).002" > /tmp/albani-combined.archive
-            if 7z x -y -oextracted /tmp/albani-combined.archive; then
-              echo "Extracted with 7z."
-            elif unzip -oq /tmp/albani-combined.archive -d extracted; then
-              echo "Extracted as ZIP."
-            else
-              echo "::error::Could not identify or extract the archive parts."
-              file /tmp/albani-combined.archive || true
-              head -c 32 /tmp/albani-combined.archive | od -An -tx1
-              exit 1
-            fi
-          fi
-
-          find extracted -maxdepth 4 -type f | head -80
-          if ! find extracted -type f -name gradlew | grep -q .; then
-            echo "::error::No Gradle wrapper found. The archive may not contain the Android source project."
+          shopt -s nullglob
+          parts=( *.001 *.002 *.003 *.004 )
+          if [ "${#parts[@]}" -lt 2 ]; then
+            echo "::error::Expected the split source archive parts; found ${#parts[@]}."
             exit 1
           fi
+          printf 'Archive parts in order:\n'
+          printf '  %s\n' "${parts[@]}"
+          cat "${parts[@]}" > /tmp/albani-source.bin
+          mkdir -p source
+          if unzip -t /tmp/albani-source.bin >/dev/null 2>&1; then
+            unzip -q /tmp/albani-source.bin -d source
+          elif 7z t /tmp/albani-source.bin >/dev/null 2>&1; then
+            7z x /tmp/albani-source.bin -osource -y
+          else
+            echo "::error::The uploaded parts do not reconstruct into a valid ZIP/7z source archive."
+            file /tmp/albani-source.bin
+            exit 1
+          fi
+          echo "Extracted source inventory:"
+          find source -maxdepth 3 -type f | head -100
+
+      - name: Find the actual full application root
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t wrappers < <(find source -type f -name gradlew -not -path '*/.gradle/*' | sort)
+          if [ "${#wrappers[@]}" -eq 0 ]; then
+            echo "::error::No Android Gradle wrapper exists in the uploaded source."
+            exit 1
+          fi
+          ANDROID_DIR="$(dirname "${wrappers[0]}")"
+          APP_ROOT=""
+          candidate="$(dirname "$ANDROID_DIR")"
+          if [ -f "$candidate/package.json" ]; then
+            APP_ROOT="$candidate"
+          elif [ -f "$ANDROID_DIR/package.json" ]; then
+            APP_ROOT="$ANDROID_DIR"
+          else
+            while IFS= read -r pkg; do
+              dir="$(dirname "$pkg")"
+              if [ -d "$dir/android" ] && [ -f "$dir/android/gradlew" ]; then
+                APP_ROOT="$dir"
+                break
+              fi
+            done < <(find source -type f -name package.json -not -path '*/node_modules/*' | sort)
+          fi
+          if [ -z "$APP_ROOT" ] || [ ! -f "$APP_ROOT/package.json" ]; then
+            echo "::error::Could not locate package.json for the full web application beside the Android project."
+            exit 1
+          fi
+          if [ ! -f "$APP_ROOT/android/gradlew" ] && [ "$ANDROID_DIR" != "$APP_ROOT" ]; then
+            echo "::error::The selected app root does not contain its matching Android Gradle project."
+            exit 1
+          fi
+          echo "APP_ROOT=$APP_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "Full application root: $APP_ROOT"
+          echo "Android project: $ANDROID_DIR"
+          echo "Source files: $(find "$APP_ROOT" -type f -not -path '*/node_modules/*' | wc -l)"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -61,36 +103,136 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build Android APK
+      - name: Install complete app dependencies and build web assets
+        working-directory: ${{ env.APP_ROOT }}
         shell: bash
         run: |
           set -euo pipefail
-          WRAPPER="$(find extracted -type f -name gradlew | head -1)"
-          PROJECT_DIR="$(dirname "$WRAPPER")"
-          chmod +x "$WRAPPER"
-          cd "$PROJECT_DIR"
-          ./gradlew --no-daemon assembleDebug
-
-      - name: Verify and collect APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p apk-output
-          mapfile -t APKS < <(find extracted -type f -path '*/build/outputs/apk/*/*.apk')
-          if [[ ${#APKS[@]} -eq 0 ]]; then
-            echo "::error::No APK was produced."
+          node -e "const p=require('./package.json'); if (!p.scripts?.build) process.exit(2)" || {
+            echo "::error::package.json has no build script; refusing to build an Android shell."
+            exit 1
+          }
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps --no-audit --no-fund
+          elif [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --no-frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --ignore-engines
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
+          # Restore the expected image path in the temporary build workspace.
+          if [ ! -f src/assets/logo.jpg ] && [ -f public/logo.png ]; then
+            sudo apt-get update
+            sudo apt-get install -y imagemagick
+            mkdir -p src/assets
+            magick public/logo.png -quality 92 src/assets/logo.jpg
+          fi
+          if [ ! -f src/assets/logo.jpg ]; then
+            echo "::error::Required logo asset is missing and no source logo was found."
             exit 1
           fi
-          for apk in "${APKS[@]}"; do
-            cp "$apk" "apk-output/$(basename "$apk")"
-            unzip -t "$apk" >/dev/null
-            echo "Verified: $apk ($(du -h "$apk" | cut -f1))"
-          done
+          npm run build
+          # Inline classic scripts execute immediately even when marked defer.
+          # Move the bundled app script below the React root so the mount target exists.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("dist/index.html")
+          html = p.read_text(encoding="utf-8")
+          script_start = html.find("<script defer>")
+          if script_start < 0:
+              raise SystemExit("Bundled inline script was not found.")
+          script_end = html.find("</script>", script_start)
+          if script_end < 0:
+              raise SystemExit("Bundled inline script closing tag was not found.")
+          script_end += len("</script>")
+          script = html[script_start:script_end]
+          html = html[:script_start] + html[script_end:]
+          root = '<div id="root"></div>'
+          root_end = html.find(root)
+          if root_end < 0:
+              raise SystemExit("React root element was not found.")
+          root_end += len(root)
+          html = html[:root_end] + "\\n" + script + html[root_end:]
+          if html.find(root) > html.find(script):
+              raise SystemExit("App script remains before the React root.")
+          p.write_text(html, encoding="utf-8")
+          print("Verified app script is placed after the React root.")
+          PY
+          if [ ! -s dist/index.html ]; then
+            echo "::error::The complete web build did not produce dist/index.html."
+            exit 1
+          fi
+          echo "Built web output:"
+          du -sh dist
+          find dist -maxdepth 3 -type f | head -80
 
-      - name: Upload APK
+      - name: Sync the complete web application into Android
+        working-directory: ${{ env.APP_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! node -e "const p=require('./package.json'); process.exit((p.dependencies?.['@capacitor/core'] || p.devDependencies?.['@capacitor/core']) ? 0 : 1)"; then
+            echo "::error::The project is not configured as a Capacitor app; refusing to package an empty Android shell."
+            exit 1
+          fi
+          npx cap sync android
+          test -s android/app/src/main/assets/public/index.html
+          echo "Synced Android web assets:"
+          du -sh android/app/src/main/assets/public
+          find android/app/src/main/assets/public -maxdepth 3 -type f | head -80
+
+      - name: Set up Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+
+      - name: Build installable signed debug APK from the complete app
+        working-directory: ${{ env.ANDROID_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon clean assembleDebug
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp "$APK" "$GITHUB_WORKSPACE/output/Albani-Full-App-debug.apk"
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          p = Path("app/build/outputs/apk/debug/app-debug.apk")
+          with zipfile.ZipFile(p) as z:
+              names = z.namelist()
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt APK entry: {bad}")
+              required = "assets/public/index.html"
+              if required not in names:
+                  raise SystemExit("APK is missing the compiled web app: assets/public/index.html")
+              js = [n for n in names if n.startswith("assets/public/") and n.endswith(".js")]
+              if not js:
+                  raise SystemExit("APK is missing compiled JavaScript application bundles.")
+              total = sum(z.getinfo(n).file_size for n in js)
+              print(f"Verified compiled JavaScript bundles: {len(js)} files, {total:,} bytes")
+              if total < 50000:
+                  raise SystemExit("Compiled app bundle is unexpectedly small; refusing to publish a shell APK.")
+          print(f"Verified APK: {p.stat().st_size:,} bytes")
+          PY
+
+      - name: Upload full app APK
         uses: actions/upload-artifact@v4
         with:
-          name: Albani-APK
-          path: apk-output/*.apk
+          name: Albani-Full-App-Installable
+          path: output/Albani-Full-App-debug.apk
           if-no-files-found: error
           retention-days: 14
