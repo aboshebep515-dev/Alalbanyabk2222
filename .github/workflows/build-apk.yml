@@ -8,6 +8,7 @@ on:
       - '*.002'
       - '*.003'
       - '*.004'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 permissions:
