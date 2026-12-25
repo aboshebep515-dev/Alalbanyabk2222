@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply and validate persistent Android TTS initialization guards."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -301,7 +302,7 @@ if result.returncode != 0:
 
     private fun applyMediaAudioAttributes"""
     patched_source, replaced = re.subn(
-        r"    private fun configureArabicLocale\\(engine: TextToSpeech\\): Boolean \\{.*?\\n    \\}\\n\\n    private fun applyMediaAudioAttributes",
+        r"    private fun configureArabicLocale\(engine: TextToSpeech\): Boolean \{.*?\n    \}\n\n    private fun applyMediaAudioAttributes",
         lambda _match: replacement,
         patched_source,
         count=1,
