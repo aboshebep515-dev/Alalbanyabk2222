@@ -154,16 +154,16 @@ replace_reader_once(
 )
 
 replace_once(
-    ```            val ok = speakNowInternal(qText, qRate, qUid)
+    '''            val ok = speakNowInternal(qText, qRate, qUid)
             if (!ok) {
                 emitTtsEvent(qUid, "error", if (hasArabic) "speak_failed" else "missing_arabic")
-            }```,
-    ```            val ok = speakNowInternal(qText, qRate, qUid)
+            }''',
+    '''            val ok = speakNowInternal(qText, qRate, qUid)
             if (!ok) {
                 // speakNowInternal already emits the detailed failure event.
                 // Do not overwrite its diagnostic with a generic second event.
                 android.util.Log.e("AlbaniTTS", "Pending utterance failed after engine initialization; engine=$activeTtsEnginePackage")
-            }```,
+            }''',
     "preserve detailed pending utterance failure"
 )
 
