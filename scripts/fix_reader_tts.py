@@ -212,7 +212,7 @@ required = [
     "ttsDiscoveryInProgress = false",
     "private fun scheduleTtsInitTimeout(token: Int)",
     "scheduleTtsInitTimeout(token)",
-    "val result = engine.setVoice(target)",
+    "val result = try { engine.setVoice(target) } catch (_: Exception) { TextToSpeech.ERROR }",
     "Selected Arabic voice rejected: result=$result voice=${target.name}",
     "init_timeout",
 ]
