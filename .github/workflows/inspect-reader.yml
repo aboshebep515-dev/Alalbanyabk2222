@@ -39,6 +39,17 @@ jobs:
             7z x /tmp/albani-source.bin -osource -y
           fi
 
+      - name: Print actual reader error handlers before patching
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Reader component candidates:"
+          find source -type f -name 'TtsBookReaderView.tsx' -print
+          while IFS= read -r f; do
+            echo "===== $f: relevant error handlers ====="
+            grep -n -B8 -A14 -E 'تعذر بدء القراءة الصوتية|تعذر بدء النطق|setStatusNotice|detail \|\|' "$f" || true
+          done < <(find source -type f -name 'TtsBookReaderView.tsx' -print)
+
       - name: Apply and validate TTS repair without building an APK
         shell: bash
         run: |
