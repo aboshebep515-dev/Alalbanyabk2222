@@ -155,8 +155,8 @@ replace_reader_once(
 
 required = [
     "speak rejected: initialRc=$rc retryRc=$retryRc",
-    "speak exception: \\${e.javaClass.simpleName}",
-    "speak_exception_\\${errorType}",
+    "speak exception: ${e.javaClass.simpleName}",
+    "speak_exception_${errorType}",
     "speak_rc_\\${rc}_retry_\\${retryRc}",
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
