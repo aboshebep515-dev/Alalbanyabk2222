@@ -10,6 +10,20 @@ target = Path(sys.argv[1]) / "android/app/src/main/java/com/albani/heritage/Main
 if not target.is_file():
     raise SystemExit(f"Android MainActivity not found: {target}")
 source = target.read_text(encoding="utf-8")
+reader_target = Path(sys.argv[1]) / "src/components/TtsBookReaderView.tsx"
+if not reader_target.is_file():
+    raise SystemExit(f"Reader component not found: {reader_target}")
+reader_source = reader_target.read_text(encoding="utf-8")
+
+def replace_reader_once(old, new, label):
+    global reader_source
+    count = reader_source.count(old)
+    if count == 1:
+        reader_source = reader_source.replace(old, new, 1)
+    elif count == 0 and new in reader_source:
+        pass  # idempotent
+    else:
+        raise SystemExit(f"{label}: expected one anchor, found {count}")
 
 def replace_once(old, new, label):
     global source
@@ -123,7 +137,7 @@ replace_once(
     "native speak exception diagnostics"
 )
 
-replace_once(
+replace_reader_once(
     """              setStatusNotice(
                 'تعذر بدء القراءة الصوتية عبر محرك الجهاز. تحقق من اختيار محرك وصوت عربي مثبت في إعدادات تحويل النص إلى كلام.'
               );""",
@@ -133,11 +147,9 @@ replace_once(
     "reader displays native TTS error detail"
 )
 
-replace_once(
-    """            : 'تعذر بدء النطق عبر المحرك الحالي. تحقق من إعدادات تحويل النص إلى كلام.'
-        );""",
-    """            : 'تعذر بدء النطق عبر المحرك الحالي. رمز التشخيص: ' + (detail || 'unknown')
-        );""",
+replace_reader_once(
+    """              : 'تعذر بدء النطق عبر المحرك الحالي. تحقق من إعدادات تحويل النص إلى كلام.'""",
+    """              : 'تعذر بدء النطق عبر المحرك الحالي. رمز التشخيص: ' + (detail || 'unknown')""",
     "voice test displays native TTS error detail"
 )
 
@@ -145,7 +157,6 @@ required = [
     "speak rejected: initialRc=$rc retryRc=$retryRc",
     "speak exception: \\${e.javaClass.simpleName}",
     "speak_exception_\\${errorType}",
-    "رمز التشخيص: ",
     "speak_rc_\\${rc}_retry_\\${retryRc}",
     "private var ttsDiscoveryInProgress: Boolean = false",
     "if (ttsDiscoveryInProgress) return@post",
@@ -156,8 +167,12 @@ required = [
     "init_timeout",
 ]
 if not all(x in source for x in required):
-    raise SystemExit("Post-patch invariant check failed")
+    raise SystemExit("Post-patch Kotlin invariant check failed")
+if "رمز التشخيص: " not in reader_source or "detail || 'unknown'" not in reader_source:
+    raise SystemExit("Post-patch reader diagnostic invariant check failed")
 target.write_text(source, encoding="utf-8")
+reader_target.write_text(reader_source, encoding="utf-8")
+print("PASS: reader displays native TTS error detail")
 print("PASS: single-flight TTS discovery guard")
 print("PASS: onResume does not cancel in-flight engine initialization")
 print("PASS: success/failure releases discovery guard")
