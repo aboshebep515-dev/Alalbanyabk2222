@@ -236,6 +236,82 @@ result = subprocess.run(
     ["patch", "-p1", "--forward", "--fuzz=0", "-d", sys.argv[1], "-i", str(patch_file)],
     capture_output=True, text=True
 )
+combined = result.stdout + result.stderr
 if result.returncode != 0:
-    raise SystemExit("TTS patch application failed:\n" + result.stdout + result.stderr)
+    # The reviewed patch's configureArabicLocale hunk can drift while all other
+    # native TTS hunks still apply. Accept only that single known hunk failure,
+    # then replace the complete function using stable function boundaries.
+    if combined.count("FAILED") != 1 or "Hunk #5 FAILED at" not in combined or "1 out of 12 hunks FAILED" not in combined:
+        raise SystemExit("TTS patch application failed unexpectedly:\\n" + combined)
+    import re
+    patched_source = target.read_text(encoding="utf-8")
+    replacement = """    private fun configureArabicLocale(engine: TextToSpeech): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val arabicVoices = getSortedArabicVoices(engine)
+            val installedVoices = arabicVoices.filter { isArabicVoiceDataInstalled(it) }
+            activeArabicVoicesCount = installedVoices.size
+            val prefs = getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+            val savedVoice = prefs.getString("selected_voice_name", null)
+            val preferred = installedVoices.firstOrNull { it.name == savedVoice }
+                ?: installedVoices.firstOrNull()
+            if (!savedVoice.isNullOrBlank() && installedVoices.none { it.name == savedVoice }) {
+                prefs.edit().remove("selected_voice_name").apply()
+                android.util.Log.w("AlbaniTTS", "Discarded unavailable saved Arabic voice: $savedVoice")
+            }
+            if (preferred != null) {
+                val voiceResult = try { engine.setVoice(preferred) } catch (_: Exception) { TextToSpeech.ERROR }
+                if (voiceResult == TextToSpeech.SUCCESS) {
+                    activeTtsVoiceName = preferred.name
+                    return true
+                }
+                android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
+            }
+        }
+
+        val preferredLocales = listOf(
+            Locale("ar", "SA"),
+            Locale("ar", "XA"),
+            Locale("ar", "EG"),
+            Locale("ar", "AE"),
+            Locale("ar", "JO"),
+            Locale("ar")
+        )
+        for (loc in preferredLocales) {
+            val res = try {
+                engine.isLanguageAvailable(loc)
+            } catch (_: Exception) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            if (res >= TextToSpeech.LANG_AVAILABLE) {
+                try {
+                    val languageResult = engine.setLanguage(loc)
+                    if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
+                        if (activeArabicVoicesCount == 0) activeArabicVoicesCount = 1
+                        activeTtsVoiceName = "language:${loc.toLanguageTag()}"
+                        return true
+                    }
+                    android.util.Log.w("AlbaniTTS", "setLanguage rejected: result=$languageResult locale=$loc")
+                } catch (_: Exception) {
+                }
+            }
+        }
+        activeArabicVoicesCount = 0
+        return false
+    }
+
+    private fun applyMediaAudioAttributes"""
+    patched_source, replaced = re.subn(
+        r"    private fun configureArabicLocale\\(engine: TextToSpeech\\): Boolean \\{.*?\\n    \\}\\n\\n    private fun applyMediaAudioAttributes",
+        lambda _match: replacement,
+        patched_source,
+        count=1,
+        flags=re.S
+    )
+    if replaced != 1:
+        raise SystemExit("Could not safely locate the single configureArabicLocale function after patching.")
+    target.write_text(patched_source, encoding="utf-8")
+    reject = target.with_name(target.name + ".rej")
+    if reject.exists():
+        reject.unlink()
+    print("PASS: recovered the one known configureArabicLocale hunk by exact function-boundary replacement")
 print("PASS: native voice/language results checked; retry removed; stopped event wired")
