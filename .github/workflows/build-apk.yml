@@ -245,3 +245,5 @@ jobs:
           retention-days: 14
 
 # TTS repair verification build trigger.
+
+# Authorized full APK build after persistent TTS repair.
