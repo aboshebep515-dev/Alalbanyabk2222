@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/inspect-reader.yml'
       - 'scripts/fix_reader_tts.py'
+      - 'scripts/tts_rca.patch'
   workflow_dispatch:
 
 permissions:
@@ -70,6 +71,11 @@ jobs:
           grep -q 'private fun scheduleTtsInitTimeout(token: Int)' "$MAIN"
           grep -q 'scheduleTtsInitTimeout(token)' "$MAIN"
           grep -q 'nativeTtsStatus == "unavailable" && !ttsDiscoveryInProgress' "$MAIN"
+          grep -q 'isArabicVoiceDataInstalled' "$MAIN"
+          grep -q 'private fun runTtsOnMainThreadSync' "$MAIN"
+          grep -q 'AudioAttributes are configured once after engine initialization' "$MAIN"
+          grep -q 'A queued bridge request is not proof' "$APP_ROOT/src/components/TtsBookReaderView.tsx"
+          echo "PASS: installed voice filtering, main-thread serialization, audio attributes, and start-event state checks."
           echo "PASS: patched Kotlin source contains init timeout and lifecycle guard."
           echo "PASS: AndroidManifest TTS service query:"
           grep -n -A4 '<queries>' "$ANDROID_DIR/app/src/main/AndroidManifest.xml"
