@@ -103,7 +103,8 @@ jobs:
           mapfile -t wrappers < <(find source -type f -name gradlew -not -path '*/.gradle/*' | sort)
           ANDROID_DIR="$(dirname "${wrappers[0]}")"
           chmod +x "$ANDROID_DIR/gradlew"
-          "$ANDROID_DIR/gradlew" --no-daemon :app:compileDebugKotlin
+          cd "$ANDROID_DIR"
+          ./gradlew --no-daemon :app:compileDebugKotlin
 
       - name: Locate reader implementation and collect relevant source
         shell: bash
