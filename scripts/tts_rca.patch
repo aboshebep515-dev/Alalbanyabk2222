@@ -10,10 +10,10 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 +        return voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
 +    }
 +
-@@ -789 +797 @@
+@@ -789,1 +797,1 @@
 -        return "صوت عربي ${idx + 1} ($region • $mode)"
 +        return "${voice.name} • $region • $mode"
-@@ -795,0 +804,17 @@
+@@ -795,0 +804,15 @@
 +    private fun runTtsOnMainThreadSync(action: () -> Boolean): Boolean {
 +        if (Looper.myLooper() == Looper.getMainLooper()) return action()
 +        val result = AtomicBoolean(false)
@@ -29,7 +29,7 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 +        }
 +    }
 +
-@@ -800,20 +826,22 @@
+@@ -800,23 +826,19 @@
              val arabicVoices = getSortedArabicVoices(engine)
 -            activeArabicVoicesCount = arabicVoices.size
 -            if (arabicVoices.isNotEmpty()) {
@@ -69,12 +69,12 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
                  }
 +                android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
              }
-@@ -884 +910,0 @@
+@@ -884,1 +910,0 @@
 -            applyMediaAudioAttributes(engine)
-@@ -903 +929 @@
+@@ -903,1 +929,1 @@
 -                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
 +                // AudioAttributes are configured once after engine initialization.
-@@ -1074 +1100,4 @@
+@@ -1074,1 +1100,3 @@
 -                val sorted = getSortedArabicVoices(engine).take(20)
 +                val sorted = getSortedArabicVoices(engine)
 +                    .filter { isArabicVoiceDataInstalled(it) }
@@ -82,7 +82,7 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 @@ -1080,0 +1107,2 @@
 +                    vo.put("installed", true)
 +                    vo.put("quality", v.quality)
-@@ -1188,44 +1217,33 @@
+@@ -1188,26 +1217,19 @@
 -            val engine = nativeTts ?: return false
 -            if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return false
 -            val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return false
@@ -118,7 +118,7 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 -                false
              }
          }
-@@ -1237,15 +1255,9 @@
+@@ -1237,11 +1255,8 @@
              val safePitch = pitch.coerceIn(0.7f, 1.5f)
 -            return try {
 +            return runTtsOnMainThreadSync {
@@ -135,7 +135,7 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 +                if (engine != null && isNativeTtsReady) engine.setPitch(safePitch) == TextToSpeech.SUCCESS
 +                else true
              }
-@@ -1286,18 +1298,17 @@
+@@ -1286,18 +1298,16 @@
 -            if (nativeTtsStatus == "unavailable") {
 -                emitTtsEvent(utteranceId, "error", "unavailable")
 -                return false
@@ -169,7 +169,7 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
              }
 -            return speakNowInternal(text, rate, utteranceId)
 +            return true
-@@ -1308,8 +1319,8 @@
+@@ -1308,6 +1319,7 @@
 -            pendingTtsText = null
 -            pendingTtsUtteranceId = null
 -            try {
