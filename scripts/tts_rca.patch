@@ -1,0 +1,130 @@
+diff -ruN source/android/app/src/main/java/com/albani/heritage/MainActivity.kt modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt
+--- source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
++++ modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt
+@@ -81,6 +81,8 @@
+     private var pendingTtsRate: Float = 1.0f
+     @Volatile
+     private var pendingTtsUtteranceId: String? = null
++    @Volatile
++    private var activeTtsUtteranceId: String? = null
+
+     private val micPermissionLauncher =
+         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+@@ -802,11 +804,17 @@
+                 } else {
+                     null
+                 } ?: arabicVoices.first()
+-                try {
+-                    engine.voice = preferred
+-                    activeTtsVoiceName = preferred.name
+-                    return true
+-                } catch (_: Exception) {
++                // A voice can be listed even when its data is not installed.
++                val notInstalled = preferred.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
++                if (!notInstalled) {
++                    val voiceResult = try { engine.setVoice(preferred) } catch (_: Exception) { TextToSpeech.ERROR }
++                    if (voiceResult == TextToSpeech.SUCCESS) {
++                        activeTtsVoiceName = preferred.name
++                        return true
++                    }
++                    android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
++                } else {
++                    android.util.Log.w("AlbaniTTS", "Arabic voice data is not installed: ${preferred.name}")
+                 }
+             }
+         }
+@@ -827,9 +835,13 @@
+             }
+             if (res >= TextToSpeech.LANG_AVAILABLE) {
+                 try {
+-                    engine.language = loc
+-                    if (activeArabicVoicesCount == 0) activeArabicVoicesCount = 1
+-                    return true
++                    val languageResult = engine.setLanguage(loc)
++                    if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
++                        if (activeArabicVoicesCount == 0) activeArabicVoicesCount = 1
++                        activeTtsVoiceName = "language:${loc.toLanguageTag()}"
++                        return true
++                    }
++                    android.util.Log.w("AlbaniTTS", "setLanguage rejected: result=$languageResult locale=$loc")
+                 } catch (_: Exception) {
+                 }
+             }
+@@ -904,29 +916,12 @@
+             }
+
+             if (rc == TextToSpeech.SUCCESS) {
++                activeTtsUtteranceId = utteranceId
+                 true
+             } else {
+-                // Retry once after re-applying Arabic locale/voice
+-                val reconfigured = configureArabicLocale(engine)
+-                if (!reconfigured) {
+-                    emitTtsEvent(utteranceId, "error", "missing_arabic")
+-                    return false
+-                }
+-                val retryRc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+-                    val params = Bundle()
+-                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+-                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+-                    engine.speak(safeText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+-                } else {
+-                    TextToSpeech.ERROR
+-                }
+-                if (retryRc == TextToSpeech.SUCCESS) {
+-                    true
+-                } else {
+-                    android.util.Log.e("AlbaniTTS", "speak rejected: initialRc=$rc retryRc=$retryRc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
+-                    emitTtsEvent(utteranceId, "error", "speak_rc_${rc}_retry_${retryRc}")
+-                    false
+-                }
++                android.util.Log.e("AlbaniTTS", "speak rejected: rc=$rc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
++                emitTtsEvent(utteranceId, "error", "speak_rc_$rc")
++                false
+             }
+         } catch (e: Exception) {
+             android.util.Log.e("AlbaniTTS", "speak exception: ${e.javaClass.simpleName}: ${e.message}", e)
+@@ -946,19 +941,29 @@
+ 
+             override fun onDone(utteranceId: String?) {
+                 if (!utteranceId.isNullOrEmpty()) {
++                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
+                     emitTtsEvent(utteranceId, "done")
+                 }
+             }
+
++            override fun onStop(utteranceId: String?, interrupted: Boolean) {
++                if (!utteranceId.isNullOrEmpty()) {
++                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
++                    emitTtsEvent(utteranceId, "stopped", if (interrupted) "interrupted" else "stopped")
++                }
++            }
++
+             @Deprecated("Deprecated in Java")
+             override fun onError(utteranceId: String?) {
+                 if (!utteranceId.isNullOrEmpty()) {
++                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
+                     emitTtsEvent(utteranceId, "error", "tts_error")
+                 }
+             }
+
+             override fun onError(utteranceId: String?, errorCode: Int) {
+                 if (!utteranceId.isNullOrEmpty()) {
++                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
+                     emitTtsEvent(utteranceId, "error", "code_$errorCode")
+                 }
+             }
+diff -ruN source/src/components/TtsBookReaderView.tsx modified/src/components/TtsBookReaderView.tsx
+--- source/src/components/TtsBookReaderView.tsx
++++ modified/src/components/TtsBookReaderView.tsx
+@@ -593,6 +593,10 @@
+               setIsPaused(false);
+               onShowToast('تم الانتهاء من قراءة هذا الفصل.');
+             }
++          } else if (event === 'stopped') {
++            setIsPlaying(false);
++            setIsPaused(true);
++            setIsSynthesizing(false);
+           } else if (event === 'error') {
+             setIsPlaying(false);
+             setIsPaused(false);

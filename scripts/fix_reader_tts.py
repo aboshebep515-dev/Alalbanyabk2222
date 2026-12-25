@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply and validate persistent Android TTS initialization guards."""
 from pathlib import Path
+import subprocess
 import sys
 
 if len(sys.argv) != 2:
@@ -190,3 +191,16 @@ print("PASS: reader displays native TTS error detail")
 print("PASS: single-flight TTS discovery guard")
 print("PASS: onResume does not cancel in-flight engine initialization")
 print("PASS: success/failure releases discovery guard")
+
+
+# Apply the reviewed native TTS behavior patch after the existing initialization guards.
+patch_file = Path(__file__).with_name("tts_rca.patch")
+if not patch_file.is_file():
+    raise SystemExit(f"Required TTS patch not found: {patch_file}")
+result = subprocess.run(
+    ["patch", "-p1", "--forward", "--fuzz=0", "-d", sys.argv[1], "-i", str(patch_file)],
+    capture_output=True, text=True
+)
+if result.returncode != 0:
+    raise SystemExit("TTS patch application failed:\n" + result.stdout + result.stderr)
+print("PASS: native voice/language results checked; retry removed; stopped event wired")
