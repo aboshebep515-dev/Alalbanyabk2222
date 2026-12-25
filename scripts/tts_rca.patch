@@ -1,130 +1,194 @@
-diff -ruN source/android/app/src/main/java/com/albani/heritage/MainActivity.kt modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt
---- source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
-+++ modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt
-@@ -81,6 +81,8 @@
-     private var pendingTtsRate: Float = 1.0f
-     @Volatile
-     private var pendingTtsUtteranceId: String? = null
-+    @Volatile
-+    private var activeTtsUtteranceId: String? = null
-
-     private val micPermissionLauncher =
-         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-@@ -802,11 +804,17 @@
-                 } else {
-                     null
-                 } ?: arabicVoices.first()
--                try {
--                    engine.voice = preferred
--                    activeTtsVoiceName = preferred.name
--                    return true
--                } catch (_: Exception) {
-+                // A voice can be listed even when its data is not installed.
-+                val notInstalled = preferred.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
-+                if (!notInstalled) {
-+                    val voiceResult = try { engine.setVoice(preferred) } catch (_: Exception) { TextToSpeech.ERROR }
-+                    if (voiceResult == TextToSpeech.SUCCESS) {
-+                        activeTtsVoiceName = preferred.name
-+                        return true
-+                    }
-+                    android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
-+                } else {
-+                    android.util.Log.w("AlbaniTTS", "Arabic voice data is not installed: ${preferred.name}")
+diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt
+--- source/android/app/src/main/java/com/albani/heritage/MainActivity.kt	2026-12-25 09:00:14.000000000 +0000
++++ modified/android/app/src/main/java/com/albani/heritage/MainActivity.kt	2026-12-25 10:48:07.065829097 +0000
+@@ -46,0 +47,3 @@
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
+@@ -779,0 +783,4 @@
++    private fun isArabicVoiceDataInstalled(voice: android.speech.tts.Voice): Boolean {
++        return voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
++    }
++
+@@ -789 +797 @@
+-        return "صوت عربي ${idx + 1} ($region • $mode)"
++        return "${voice.name} • $region • $mode"
+@@ -795,0 +804,17 @@
++    private fun runTtsOnMainThreadSync(action: () -> Boolean): Boolean {
++        if (Looper.myLooper() == Looper.getMainLooper()) return action()
++        val result = AtomicBoolean(false)
++        val latch = CountDownLatch(1)
++        mainHandler.post {
++            try { result.set(action()) } catch (e: Exception) {
++                android.util.Log.e("AlbaniTTS", "Main-thread TTS operation failed: ${e.message}", e)
++            } finally { latch.countDown() }
++        }
++        return try { latch.await(3, TimeUnit.SECONDS) && result.get() } catch (_: InterruptedException) {
++            Thread.currentThread().interrupt()
++            false
++        }
++    }
++
+@@ -800,20 +826,22 @@
+             val arabicVoices = getSortedArabicVoices(engine)
+-            activeArabicVoicesCount = arabicVoices.size
+-            if (arabicVoices.isNotEmpty()) {
+-                val prefs = getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+-                val savedVoice = prefs.getString("selected_voice_name", null)
+-                val preferred = if (!savedVoice.isNullOrBlank()) {
+-                    arabicVoices.firstOrNull { it.name == savedVoice }
+-                } else {
+-                    null
+-                } ?: arabicVoices.first()
+-                // A voice can be listed even when its data is not installed.
+-                val notInstalled = preferred.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+-                if (!notInstalled) {
+-                    val voiceResult = try { engine.setVoice(preferred) } catch (_: Exception) { TextToSpeech.ERROR }
+-                    if (voiceResult == TextToSpeech.SUCCESS) {
+-                        activeTtsVoiceName = preferred.name
+-                        return true
+-                    }
+-                    android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
+-                } else {
+-                    android.util.Log.w("AlbaniTTS", "Arabic voice data is not installed: ${preferred.name}")
++            val installedVoices = arabicVoices.filter { isArabicVoiceDataInstalled(it) }
++            activeArabicVoicesCount = installedVoices.size
++            val prefs = getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
++            val savedVoice = prefs.getString("selected_voice_name", null)
++            val preferred = installedVoices.firstOrNull { it.name == savedVoice }
++                ?: installedVoices.firstOrNull()
++            if (!savedVoice.isNullOrBlank() && installedVoices.none { it.name == savedVoice }) {
++                prefs.edit().remove("selected_voice_name").apply()
++                android.util.Log.w("AlbaniTTS", "Discarded unavailable saved Arabic voice: $savedVoice")
++            }
++            if (preferred != null) {
++                val voiceResult = try { engine.setVoice(preferred) } catch (_: Exception) { TextToSpeech.ERROR }
++                if (voiceResult == TextToSpeech.SUCCESS) {
++                    activeTtsVoiceName = preferred.name
++                    return true
                  }
++                android.util.Log.w("AlbaniTTS", "setVoice rejected: result=$voiceResult voice=${preferred.name}")
+             }
+@@ -884 +910,0 @@
+-            applyMediaAudioAttributes(engine)
+@@ -903 +929 @@
+-                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
++                // AudioAttributes are configured once after engine initialization.
+@@ -1074 +1100,4 @@
+-                val sorted = getSortedArabicVoices(engine).take(20)
++                val sorted = getSortedArabicVoices(engine)
++                    .filter { isArabicVoiceDataInstalled(it) }
++                    .take(20)
+@@ -1080,0 +1107,2 @@
++                    vo.put("installed", true)
++                    vo.put("quality", v.quality)
+@@ -1188,44 +1217,33 @@
+-            val engine = nativeTts ?: return false
+-            if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return false
+-            val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return false
+-            return try {
+-                // Do not report a voice change unless Android actually accepts it.
+-                val notInstalled = target.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+-                if (notInstalled) {
++            return runTtsOnMainThreadSync {
++                val engine = nativeTts ?: return@runTtsOnMainThreadSync false
++                if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return@runTtsOnMainThreadSync false
++                val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return@runTtsOnMainThreadSync false
++                if (!isArabicVoiceDataInstalled(target)) {
+                     android.util.Log.w("AlbaniTTS", "Selected Arabic voice data is not installed: ${target.name}")
+-                    return false
++                    return@runTtsOnMainThreadSync false
+                 }
+-                val result = engine.setVoice(target)
++                val result = try { engine.setVoice(target) } catch (_: Exception) { TextToSpeech.ERROR }
+                 if (result != TextToSpeech.SUCCESS) {
+                     android.util.Log.e("AlbaniTTS", "Selected Arabic voice rejected: result=$result voice=${target.name}")
+-                    return false
++                    return@runTtsOnMainThreadSync false
+                 }
+                 activeTtsVoiceName = target.name
+                 getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+-                    .edit()
+-                    .putString("selected_voice_name", target.name)
+-                    .apply()
++                    .edit().putString("selected_voice_name", target.name).apply()
+                 true
+-            } catch (e: Exception) {
+-                android.util.Log.e("AlbaniTTS", "Selected Arabic voice exception: ${e.javaClass.simpleName}: ${e.message}", e)
+-                false
              }
          }
-@@ -827,9 +835,13 @@
+@@ -1237,15 +1255,9 @@
+             val safePitch = pitch.coerceIn(0.7f, 1.5f)
+-            return try {
++            return runTtsOnMainThreadSync {
+                 getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+-                    .edit()
+-                    .putFloat("speech_pitch", safePitch)
+-                    .apply()
+-                nativeTts?.setPitch(safePitch)
+-                true
+-            } catch (_: Exception) {
+-                false
++                    .edit().putFloat("speech_pitch", safePitch).apply()
++                val engine = nativeTts
++                if (engine != null && isNativeTtsReady) engine.setPitch(safePitch) == TextToSpeech.SUCCESS
++                else true
              }
-             if (res >= TextToSpeech.LANG_AVAILABLE) {
-                 try {
--                    engine.language = loc
--                    if (activeArabicVoicesCount == 0) activeArabicVoicesCount = 1
--                    return true
-+                    val languageResult = engine.setLanguage(loc)
-+                    if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
-+                        if (activeArabicVoicesCount == 0) activeArabicVoicesCount = 1
-+                        activeTtsVoiceName = "language:${loc.toLanguageTag()}"
-+                        return true
-+                    }
-+                    android.util.Log.w("AlbaniTTS", "setLanguage rejected: result=$languageResult locale=$loc")
-                 } catch (_: Exception) {
-                 }
-             }
-@@ -904,29 +916,12 @@
-             }
-
-             if (rc == TextToSpeech.SUCCESS) {
-+                activeTtsUtteranceId = utteranceId
-                 true
-             } else {
--                // Retry once after re-applying Arabic locale/voice
--                val reconfigured = configureArabicLocale(engine)
--                if (!reconfigured) {
--                    emitTtsEvent(utteranceId, "error", "missing_arabic")
--                    return false
--                }
--                val retryRc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
--                    val params = Bundle()
--                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
--                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
--                    engine.speak(safeText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
--                } else {
--                    TextToSpeech.ERROR
--                }
--                if (retryRc == TextToSpeech.SUCCESS) {
--                    true
--                } else {
--                    android.util.Log.e("AlbaniTTS", "speak rejected: initialRc=$rc retryRc=$retryRc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
--                    emitTtsEvent(utteranceId, "error", "speak_rc_${rc}_retry_${retryRc}")
--                    false
--                }
-+                android.util.Log.e("AlbaniTTS", "speak rejected: rc=$rc engine=$activeTtsEnginePackage status=$nativeTtsStatus voice=$activeTtsVoiceName")
-+                emitTtsEvent(utteranceId, "error", "speak_rc_$rc")
-+                false
-             }
-         } catch (e: Exception) {
-             android.util.Log.e("AlbaniTTS", "speak exception: ${e.javaClass.simpleName}: ${e.message}", e)
-@@ -946,19 +941,29 @@
- 
-             override fun onDone(utteranceId: String?) {
-                 if (!utteranceId.isNullOrEmpty()) {
-+                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
-                     emitTtsEvent(utteranceId, "done")
-                 }
-             }
-
-+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-+                if (!utteranceId.isNullOrEmpty()) {
-+                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
-+                    emitTtsEvent(utteranceId, "stopped", if (interrupted) "interrupted" else "stopped")
+@@ -1286,18 +1298,17 @@
+-            if (nativeTtsStatus == "unavailable") {
+-                emitTtsEvent(utteranceId, "error", "unavailable")
+-                return false
+-            }
+-            if (nativeTts == null) {
+-                pendingTtsText = text
+-                pendingTtsRate = rate
+-                pendingTtsUtteranceId = utteranceId
+-                runOnUiThread { initNativeTts() }
+-                return true
+-            }
+-            if (!isNativeTtsReady) {
+-                pendingTtsText = text
+-                pendingTtsRate = rate
+-                pendingTtsUtteranceId = utteranceId
+-                return true
++            // WebView JavaScript bridge calls are serialized onto Android's main thread.
++            mainHandler.post {
++                if (nativeTtsStatus == "unavailable") {
++                    emitTtsEvent(utteranceId, "error", "unavailable")
++                    return@post
 +                }
-+            }
-+
-             @Deprecated("Deprecated in Java")
-             override fun onError(utteranceId: String?) {
-                 if (!utteranceId.isNullOrEmpty()) {
-+                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
-                     emitTtsEvent(utteranceId, "error", "tts_error")
-                 }
++                if (!isNativeTtsReady || nativeTts == null) {
++                    pendingTtsText = text
++                    pendingTtsRate = rate
++                    pendingTtsUtteranceId = utteranceId
++                    if (nativeTts == null && !ttsDiscoveryInProgress) initNativeTts()
++                    return@post
++                }
++                speakNowInternal(text, rate, utteranceId)
              }
-
-             override fun onError(utteranceId: String?, errorCode: Int) {
-                 if (!utteranceId.isNullOrEmpty()) {
-+                    if (activeTtsUtteranceId == utteranceId) activeTtsUtteranceId = null
-                     emitTtsEvent(utteranceId, "error", "code_$errorCode")
-                 }
+-            return speakNowInternal(text, rate, utteranceId)
++            return true
+@@ -1308,8 +1319,8 @@
+-            pendingTtsText = null
+-            pendingTtsUtteranceId = null
+-            try {
+-                nativeTts?.stop()
+-            } catch (_: Exception) {
++            mainHandler.post {
++                pendingTtsText = null
++                pendingTtsUtteranceId = null
++                try { nativeTts?.stop() } catch (e: Exception) {
++                    android.util.Log.w("AlbaniTTS", "stopSpeech failed: ${e.message}")
++                }
              }
-diff -ruN source/src/components/TtsBookReaderView.tsx modified/src/components/TtsBookReaderView.tsx
---- source/src/components/TtsBookReaderView.tsx
-+++ modified/src/components/TtsBookReaderView.tsx
-@@ -593,6 +593,10 @@
-               setIsPaused(false);
-               onShowToast('تم الانتهاء من قراءة هذا الفصل.');
-             }
-+          } else if (event === 'stopped') {
-+            setIsPlaying(false);
-+            setIsPaused(true);
-+            setIsSynthesizing(false);
-           } else if (event === 'error') {
-             setIsPlaying(false);
-             setIsPaused(false);
+diff -U0 -r source/src/components/TtsBookReaderView.tsx modified/src/components/TtsBookReaderView.tsx
+--- source/src/components/TtsBookReaderView.tsx	2026-12-25 09:00:14.000000000 +0000
++++ modified/src/components/TtsBookReaderView.tsx	2026-12-25 10:48:07.068514632 +0000
+@@ -642,2 +642,4 @@
+-          setIsSynthesizing(ttsStatus === 'initializing');
+-          setIsPlaying(true);
++          // A queued bridge request is not proof that Android has started speaking.
++          // The native UtteranceProgressListener "start" event owns isPlaying=true.
++          setIsSynthesizing(true);
++          setIsPlaying(false);
