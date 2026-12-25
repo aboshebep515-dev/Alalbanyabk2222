@@ -168,6 +168,43 @@ replace_once(
     "preserve detailed pending utterance failure"
 )
 
+replace_once(
+    """            return try {
+                engine.voice = target
+                activeTtsVoiceName = target.name
+                getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+                    .edit()
+                    .putString("selected_voice_name", target.name)
+                    .apply()
+                true
+            } catch (_: Exception) {
+                false
+            }""",
+    """            return try {
+                // Do not report a voice change unless Android actually accepts it.
+                val notInstalled = target.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+                if (notInstalled) {
+                    android.util.Log.w("AlbaniTTS", "Selected Arabic voice data is not installed: ${target.name}")
+                    return false
+                }
+                val result = engine.setVoice(target)
+                if (result != TextToSpeech.SUCCESS) {
+                    android.util.Log.e("AlbaniTTS", "Selected Arabic voice rejected: result=$result voice=${target.name}")
+                    return false
+                }
+                activeTtsVoiceName = target.name
+                getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
+                    .edit()
+                    .putString("selected_voice_name", target.name)
+                    .apply()
+                true
+            } catch (e: Exception) {
+                android.util.Log.e("AlbaniTTS", "Selected Arabic voice exception: ${e.javaClass.simpleName}: ${e.message}", e)
+                false
+            }""",
+    "verify selected Arabic voice application"
+)
+
 required = [
     "speak rejected: initialRc=$rc retryRc=$retryRc",
     "speak exception: ${e.javaClass.simpleName}",
@@ -179,6 +216,8 @@ required = [
     "ttsDiscoveryInProgress = false",
     "private fun scheduleTtsInitTimeout(token: Int)",
     "scheduleTtsInitTimeout(token)",
+    "val result = engine.setVoice(target)",
+    "Selected Arabic voice rejected: result=$result voice=${target.name}",
     "init_timeout",
 ]
 if not all(x in source for x in required):
