@@ -74,6 +74,24 @@ jobs:
           echo "PASS: AndroidManifest TTS service query:"
           grep -n -A4 '<queries>' "$ANDROID_DIR/app/src/main/AndroidManifest.xml"
 
+      - name: Set up Java for Kotlin compilation
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK for Kotlin compilation
+        uses: android-actions/setup-android@v3
+
+      - name: Compile Android Kotlin sources only (no APK)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t wrappers < <(find source -type f -name gradlew -not -path '*/.gradle/*' | sort)
+          ANDROID_DIR="$(dirname "${wrappers[0]}")"
+          chmod +x "$ANDROID_DIR/gradlew"
+          "$ANDROID_DIR/gradlew" --no-daemon :app:compileDebugKotlin
+
       - name: Locate reader implementation and collect relevant source
         shell: bash
         run: |
