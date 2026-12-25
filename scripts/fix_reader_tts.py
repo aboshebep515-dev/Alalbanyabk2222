@@ -180,27 +180,23 @@ replace_once(
             } catch (_: Exception) {
                 false
             }""",
-    """            return try {
-                // Do not report a voice change unless Android actually accepts it.
-                val notInstalled = target.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
-                if (notInstalled) {
+    """            return runTtsOnMainThreadSync {
+                val engine = nativeTts ?: return@runTtsOnMainThreadSync false
+                if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return@runTtsOnMainThreadSync false
+                val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return@runTtsOnMainThreadSync false
+                if (target.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true) {
                     android.util.Log.w("AlbaniTTS", "Selected Arabic voice data is not installed: ${target.name}")
-                    return false
+                    return@runTtsOnMainThreadSync false
                 }
-                val result = engine.setVoice(target)
+                val result = try { engine.setVoice(target) } catch (_: Exception) { TextToSpeech.ERROR }
                 if (result != TextToSpeech.SUCCESS) {
                     android.util.Log.e("AlbaniTTS", "Selected Arabic voice rejected: result=$result voice=${target.name}")
-                    return false
+                    return@runTtsOnMainThreadSync false
                 }
                 activeTtsVoiceName = target.name
                 getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
-                    .edit()
-                    .putString("selected_voice_name", target.name)
-                    .apply()
+                    .edit().putString("selected_voice_name", target.name).apply()
                 true
-            } catch (e: Exception) {
-                android.util.Log.e("AlbaniTTS", "Selected Arabic voice exception: ${e.javaClass.simpleName}: ${e.message}", e)
-                false
             }""",
     "verify selected Arabic voice application"
 )
