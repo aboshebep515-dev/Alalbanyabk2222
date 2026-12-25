@@ -241,7 +241,7 @@ if result.returncode != 0:
     # The reviewed patch's configureArabicLocale hunk can drift while all other
     # native TTS hunks still apply. Accept only that single known hunk failure,
     # then replace the complete function using stable function boundaries.
-    if len(re.findall(r"Hunk #\\d+ FAILED at", combined)) != 1 or "Hunk #5 FAILED at" not in combined or "1 out of 12 hunks FAILED" not in combined:
+    if len(re.findall(r"Hunk #\d+ FAILED at", combined)) != 1 or "Hunk #5 FAILED at" not in combined or "1 out of 12 hunks FAILED" not in combined:
         raise SystemExit("TTS patch application failed unexpectedly:\\n" + combined)
     import re
     patched_source = target.read_text(encoding="utf-8")
