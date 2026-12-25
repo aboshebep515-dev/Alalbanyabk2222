@@ -127,6 +127,22 @@ jobs:
           echo "Collected files:"
           find reader-source -type f
 
+      - name: Collect all reader availability labels and their UI source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reader-source/ui-labels
+          grep -RIlE 'نص كامل|أوف[[:space:]]*لاين|أون[[:space:]]*لاين|القارئ|قارئ النص' source \
+            --exclude-dir=node_modules --exclude-dir=.git --exclude='*.lock' \
+            --include='*.js' --include='*.jsx' --include='*.ts' --include='*.tsx' --include='*.html' --include='*.json' \
+            > reader-source/ui-labels/UI_LABEL_MATCHES.txt || true
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            mkdir -p "reader-source/ui-labels/$(dirname "$f")"
+            cp "$f" "reader-source/ui-labels/$f"
+          done < reader-source/ui-labels/UI_LABEL_MATCHES.txt
+          echo "Reader availability label matches:"
+          cat reader-source/ui-labels/UI_LABEL_MATCHES.txt
       - name: Upload reader source inspection bundle
         uses: actions/upload-artifact@v4
         with:
