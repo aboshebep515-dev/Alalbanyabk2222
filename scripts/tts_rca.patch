@@ -82,42 +82,6 @@ diff -U0 -r source/android/app/src/main/java/com/albani/heritage/MainActivity.kt
 @@ -1080,0 +1107,2 @@
 +                    vo.put("installed", true)
 +                    vo.put("quality", v.quality)
-@@ -1188,26 +1217,19 @@
--            val engine = nativeTts ?: return false
--            if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return false
--            val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return false
--            return try {
--                // Do not report a voice change unless Android actually accepts it.
--                val notInstalled = target.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
--                if (notInstalled) {
-+            return runTtsOnMainThreadSync {
-+                val engine = nativeTts ?: return@runTtsOnMainThreadSync false
-+                if (!isNativeTtsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return@runTtsOnMainThreadSync false
-+                val target = getSortedArabicVoices(engine).firstOrNull { it.name == voiceName } ?: return@runTtsOnMainThreadSync false
-+                if (!isArabicVoiceDataInstalled(target)) {
-                     android.util.Log.w("AlbaniTTS", "Selected Arabic voice data is not installed: ${target.name}")
--                    return false
-+                    return@runTtsOnMainThreadSync false
-                 }
--                val result = engine.setVoice(target)
-+                val result = try { engine.setVoice(target) } catch (_: Exception) { TextToSpeech.ERROR }
-                 if (result != TextToSpeech.SUCCESS) {
-                     android.util.Log.e("AlbaniTTS", "Selected Arabic voice rejected: result=$result voice=${target.name}")
--                    return false
-+                    return@runTtsOnMainThreadSync false
-                 }
-                 activeTtsVoiceName = target.name
-                 getSharedPreferences("albani_tts_prefs", MODE_PRIVATE)
--                    .edit()
--                    .putString("selected_voice_name", target.name)
--                    .apply()
-+                    .edit().putString("selected_voice_name", target.name).apply()
-                 true
--            } catch (e: Exception) {
--                android.util.Log.e("AlbaniTTS", "Selected Arabic voice exception: ${e.javaClass.simpleName}: ${e.message}", e)
--                false
-             }
-         }
 @@ -1237,11 +1255,8 @@
              val safePitch = pitch.coerceIn(0.7f, 1.5f)
 -            return try {
